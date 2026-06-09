@@ -593,18 +593,26 @@ namespace sgd2fr::config {
 
 			bool is_read = config_reader.Read();
 			if (!is_read) {
-				::mdc::error::ExitOnGeneralError(
-					L"Error",
-					L"Failed to read config in %ls. The file may be missing read "
-					L"permissions, or the config is not strictly JSON "
-					L"compliant (such as containing a trailing comma after "
-					L"the last resolution entry).",
-					__FILEW__,
-					__LINE__,
-					config_file_path.c_str()
-				);
+				if (config_reader.json_document().HasParseError()) {
+					// Any parse errors leave the underlying rapidjson::Document Null.
+					// Since mjsoni::RapidJsonConfigReader effectively initializes and parses back a file during Read()
+					// and its SetValue*() methods explicitly disallow modifying the root node of the document while
+					// not providing any means to initialize it (as default constructed RapidJsonConfigReader operates
+					// on an otherwise invalid Null document), resort to the following hack to properly initialize the
+					// document without modifying mjsoni::RapidJsonConfigReader or mjsoni::GenericConfigReader:
+					const_cast<rapidjson::Document&>(config_reader.json_document()).SetObject();
+				}
+				else {
+					::mdc::error::ExitOnGeneralError(
+						L"Error",
+						L"Failed to read config in %ls. The file may be missing read permissions.",
+						__FILEW__,
+						__LINE__,
+						config_file_path.c_str()
+					);
 
-				::std::exit(0);
+					::std::exit(0);
+				}
 			}
 
 			bool is_missing_entry_added = AddMissingConfigEntries(config_reader);
